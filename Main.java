@@ -285,8 +285,15 @@ public class Main extends Activity{
   });
  }
  boolean save(){
+  return save(l);
+ }
+ boolean save(Ledger next){
   FileOutputStream out=null;
-  try{byte[] b=v.seal(l);out=file.startWrite();out.write(b);file.finishWrite(out);chat.resetTopic();return true;}
+  try{
+   byte[] b=v.seal(next);out=file.startWrite();out.write(b);file.finishWrite(out);out=null;
+   if(next!=l&&!Arrays.equals(file.readFully(),b))throw new IOException("Write verification failed");
+   chat.resetTopic();return true;
+  }
   catch(Exception ex){if(out!=null)file.failWrite(out);msg("Unable to save. Check free space.");return false;}
  }
  CancellationSignal activePrompt;
@@ -335,11 +342,25 @@ public class Main extends Activity{
  void setupBio(){
   screen();back=this::choose;title("Biometric unlock");
   hint("Anyone with a supported biometric enrolled on this phone could open Pocket. Keep your app password for recovery.");
+  confirmWithPassword("Continue",null,()->promptBio(true));
+ }
+ void confirmWithPassword(String caption,String phrase,Runnable onVerified){
+  final EditText confirm;
+  if(phrase!=null){
+   hint("Type "+phrase+" to confirm. This cannot be undone.");
+   confirm=input(phrase,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+  }else confirm=null;
   EditText pw=passwordField("Confirm app password");
   TextView status=label(page,"",15,G);
-  btn(page,"Continue",true,()->{
+  status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+  btn(page,caption,true,()->{
    if(!pw.isEnabled()||activePrompt!=null)return;
+   if(confirm!=null&&!phrase.equals(confirm.getText().toString().trim())){
+    status.setText("Type "+phrase+" exactly to continue.");return;
+   }
+   if(pw.length()==0){status.setText("Enter your app password.");return;}
    char[] pass=new char[pw.length()];pw.getText().getChars(0,pass.length,pass,0);pw.setText("");
+   if(confirm!=null)confirm.setEnabled(false);
    pw.setEnabled(false);status.setText("Checking password…");
    int generation=epoch;LinearLayout current=page;
    new Thread(()->{
@@ -349,14 +370,66 @@ public class Main extends Activity{
       boolean valid=generation==epoch&&page==current&&v!=null&&v.matches(trial);
       trial.clear();
       if(page!=current||generation!=epoch)return;
+      if(confirm!=null)confirm.setEnabled(true);
       pw.setEnabled(true);status.setText(valid?"":"Check your password and try again.");
-      if(valid)promptBio(true);
+      if(valid)onVerified.run();
      });
-    }catch(Exception e){runOnUiThread(()->{if(page==current){pw.setEnabled(true);status.setText("Unable to verify your password.");}});}
+    }catch(Exception e){runOnUiThread(()->{if(page==current){pw.setEnabled(true);if(confirm!=null)confirm.setEnabled(true);status.setText("Unable to verify your password.");}});}
     finally{Arrays.fill(pass,(char)0);}
    }).start();
   });
-  btn(page,"Cancel",false,this::choose);
+  if(phrase!=null){
+   TextView danger=(TextView)page.getChildAt(page.getChildCount()-1);
+   danger.setBackground(bg(0xffffb4ae));
+  }
+  btn(page,"Cancel",false,back);
+ }
+ void deletionOptions(){
+  screen();back=this::choose;title("Delete account");
+  hint("Choose a bank account or cash wallet to remove from Pocket. This cannot close a real bank account.");
+  if(l.names.isEmpty())hint("No accounts are currently tracked.");
+  for(int i=0;i<l.names.size();i++){
+   int index=i;
+   btn(page,account(i)+"   ·   "+money(l.balance(i)),false,()->reviewRemoval(index));
+  }
+  label(page,"Entire Pocket profile",20,0xffffb4ae);
+  hint("This separate option erases all Pocket data on this phone.");
+  btn(page,"Review full profile deletion",false,this::reviewProfileRemoval);
+  btn(page,"Back to Settings",false,this::choose);
+ }
+ void reviewRemoval(int index){
+  screen();back=this::deletionOptions;title("Delete this account?");
+  label(page,account(index),22,W);
+  int count=0,transfers=0;
+  for(Ledger.Entry entry:l.entries){
+   if(entry.type==Ledger.MOVE&&(entry.a==index||entry.b==index))transfers++;
+   else if(entry.a==index&&entry.type!=Ledger.OPEN)count++;
+  }
+  hint("Balance removed   "+money(l.balance(index)));
+  hint("Activity entries removed   "+count+"\nLinked transfers   "+transfers);
+  hint("Other balances stay the same. Linked transfers keep the amount and date on the other side without the original note. Budget totals will update.");
+  hint("Goals, debts and your login stay. This also clears the current chat.");
+  if(l.names.size()==1)hint("This is your last tracked account. You can add another after deletion.");
+  confirmWithPassword("Delete this account","DELETE",()->{
+   try{
+    Ledger next=l.withoutAccount(index);
+    if(!save(next))return;
+    l=next;id=Ledger.remap(id,index);chat.clear();home();msg("Account removed from Pocket.");
+   }catch(Exception e){msg("Couldn’t remove this account. Check your records.");}
+  });
+ }
+ void reviewProfileRemoval(){
+  screen();back=this::deletionOptions;title("Erase all Pocket data?");
+  hint("This permanently removes all tracked accounts, activity, debts, goals, budgets, app password, biometric access and settings from this phone.");
+  hint("Pocket will close. Open it again for a fresh start. External screenshots and real bank accounts are unaffected.");
+  confirmWithPassword("Erase all Pocket data","DELETE ALL",()->{
+   try{
+    if(getSystemService(ActivityManager.class).clearApplicationUserData()){
+     clearSession();finishAndRemoveTask();return;
+    }
+   }catch(RuntimeException ignored){}
+   msg("Android could not clear Pocket data.");
+  });
  }
  int settingsOrigin;
  void choose(){
@@ -381,6 +454,8 @@ public class Main extends Activity{
   label(page,"Session",20,W);
   hint("Logging out clears the chat and keeps your saved records on this phone.");
   btn(page,"Log out",false,this::lock);
+  label(page,"Data management",20,W);
+  btn(page,"Delete account",false,this::deletionOptions);
  }
  String money(long val){return hidden?"••••": "₹"+NumberFormat.getNumberInstance(new Locale("en","IN")).format(BigDecimal.valueOf(val,2));}
  String account(int n){return n<0?"All accounts":l.names.get(n);}

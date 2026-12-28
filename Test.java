@@ -1,7 +1,59 @@
 package in.pocket.local;
 import java.util.*;
 class Test{
+ static void deletionTests()throws Exception{
+  Ledger l=new Ledger();
+  l.open("Left",10000);l.open("Middle",15000);l.open("Right",20000);
+  l.add(Ledger.OUT,1,-1,300,"removed expense");
+  l.add(Ledger.IN,1,-1,150,"removed income");
+  l.add(Ledger.MOVE,1,2,2600,"private note");
+  l.add(Ledger.MOVE,0,1,1000,"private note");
+  l.add(Ledger.MOVE,2,0,300,"kept transfer");
+  l.add(Ledger.OUT,2,-1,500,"kept expense");
+  l.add(Ledger.IN,0,-1,75,"kept income");
+  l.plan.budget=50000;l.plan.bills=100;
+  l.debts.add(new Ledger.Debt("Friend","Lunch",false,100,0));
+  java.time.LocalDate today=java.time.LocalDate.now();
+  Plan.Goal goal=new Plan.Goal("Trip",2500,today.plusDays(5));l.plan.goals.add(goal);
+  l.plan.reserve(l,goal,500,today);
+  byte[] original=l.encode();
+  for(int invalid:new int[]{-1,3}){
+   try{l.withoutAccount(invalid);throw new AssertionError();}catch(IllegalArgumentException ok){}
+  }
+  for(int i=0;i<3;i++){
+   Ledger candidate=l.withoutAccount(i);
+   assert candidate.balance(-1)==l.balance(-1)-l.balance(i);
+   assert Ledger.remap(-1,i)==-1&&Ledger.remap(i,i)==-1;
+   for(int n=0;n<3;n++)if(n!=i){
+    int mapped=Ledger.remap(n,i);
+    assert candidate.names.get(mapped).equals(l.names.get(n));
+    assert candidate.balance(mapped)==l.balance(n);
+   }
+   assert Arrays.equals(l.encode(),original);
+  }
+  Ledger next=l.withoutAccount(1);
+  assert next.names.equals(Arrays.asList("Left","Right"));
+  assert next.entries.size()==7;
+  assert next.entries.get(2).type==Ledger.TRANSFER_IN&&next.entries.get(2).a==1;
+  assert next.entries.get(3).type==Ledger.TRANSFER_OUT&&next.entries.get(3).a==0;
+  assert next.entries.get(4).a==1&&next.entries.get(4).b==0;
+  for(Ledger.Entry e:next.entries)assert !e.note.contains("private")&&!e.note.contains("removed");
+  Plan.Snapshot plan=new Plan.Snapshot(next,today);
+  assert plan.spent==500&&plan.owed==100&&plan.saved==500&&plan.budget==50000&&plan.bills==100;
+  Vault key=new Vault("deletion fixture".toCharArray(),null);
+  Ledger restored=key.read(key.seal(next));
+  assert restored.balance(-1)==next.balance(-1);
+  restored.open("Middle",0);assert restored.balance(2)==0;
+  Ledger one=restored.withoutAccount(2).withoutAccount(0);
+  assert one.balance(0)==l.balance(2);
+  Ledger none=one.withoutAccount(0);
+  assert none.names.isEmpty()&&none.entries.isEmpty()&&none.balance(-1)==0;
+  assert none.debts.size()==1&&none.plan.goals.get(0).saved==500;
+  none.open("New",100);assert key.read(key.seal(none)).balance(-1)==100;
+  key.clear();System.out.println("Account deletion, transfer continuity, index remapping and encrypted reload passed");
+ }
  public static void main(String[] args)throws Exception{
+  deletionTests();
   BackGuard exit=new BackGuard();
   assert !exit.confirm(0);
   assert !exit.confirm(2001);

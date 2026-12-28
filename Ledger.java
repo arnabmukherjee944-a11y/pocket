@@ -27,7 +27,7 @@ final class Ledger {
   for(Debt debt:debts)if(debt.owedToMe==owedToMe)sum=Math.addExact(sum,debt.remaining());
   return sum;
  }
- static final int OPEN=0,IN=1,OUT=2,MOVE=3;
+ static final int OPEN=0,IN=1,OUT=2,MOVE=3,TRANSFER_IN=4,TRANSFER_OUT=5;
  static long parse(String s){
   if(!s.matches("[0-9]{1,11}([.][0-9]{1,2})?")) throw new IllegalArgumentException();
   return new BigDecimal(s).movePointRight(2).longValueExact();
@@ -39,11 +39,38 @@ final class Ledger {
   }
   long delta(int id){
    if(type==MOVE)return id==a?-value:id==b?value:0;
-   return id<0||id==a?(type==OUT?-value:value):0;
+   return id<0||id==a?(type==OUT||type==TRANSFER_OUT?-value:value):0;
   }
  }
  long balance(int id){
   long sum=0;for(Entry e:entries)sum=Math.addExact(sum,e.delta(id));return sum;
+ }
+ static int remap(int current,int removed){
+  return current==removed?-1:current>removed?current-1:current;
+ }
+ // Prepare a separate candidate so cancel and failed writes leave this ledger untouched.
+ Ledger withoutAccount(int removed)throws IOException{
+  if(removed<0||removed>=names.size())throw new IllegalArgumentException("Choose an account");
+  Ledger next=decode(encode());
+  next.names.remove(removed);
+  ListIterator<Entry> it=next.entries.listIterator();
+  while(it.hasNext()){
+   Entry e=it.next();
+   if(e.type==MOVE&&(e.a==removed||e.b==removed)){
+    // Keep just the other side. Neither direction is new income or spending.
+    boolean incoming=e.a==removed;
+    int other=incoming?e.b:e.a;
+    it.set(new Entry(incoming?TRANSFER_IN:TRANSFER_OUT,remap(other,removed),-1,e.value,e.date,
+      incoming?"Transfer from deleted account":"Transfer to deleted account"));
+   }else if(e.a==removed){
+    it.remove();
+   }else{
+    e.a=remap(e.a,removed);
+    e.b=e.type==MOVE?remap(e.b,removed):-1;
+   }
+  }
+  if(next.balance(-1)!=Math.subtractExact(balance(-1),balance(removed)))throw new IOException("Balance mismatch");
+  return next;
  }
  void open(String name,long value){
   name=name.trim();

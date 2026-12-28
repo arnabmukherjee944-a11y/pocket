@@ -2,7 +2,7 @@
 
 An offline Android expense tracker for people who use more than one bank account or cash wallet. Record income, expenses and transfers in Indian rupees, then see how much you can spend after bills and savings goals. Pocket works without a sign-up, bank connection or internet permission.
 
-**[Download Pocket v0.10 for Android](https://github.com/arnabmukherjee944-a11y/pocket/releases/download/v0.10/Pocket-0.10.apk)** · [Release notes and checksums](https://github.com/arnabmukherjee944-a11y/pocket/releases/tag/v0.10) · [Build from source](#build-from-source)
+**[Download Pocket v0.11 for Android](https://github.com/arnabmukherjee944-a11y/pocket/releases/download/v0.11/Pocket-0.11.apk)** · [Release notes and checksums](https://github.com/arnabmukherjee944-a11y/pocket/releases/tag/v0.11) · [Build from source](#build-from-source)
 
 > **Preview release** for Android 8.0 or later. Try sample data first. Pocket has no password reset, cloud sync, backup or export. Uninstalling the app or clearing its storage deletes the local ledger.
 
@@ -12,8 +12,8 @@ An offline Android expense tracker for people who use more than one bank account
 
 ## Install on Android
 
-1. Open the [v0.10 release](https://github.com/arnabmukherjee944-a11y/pocket/releases/tag/v0.10) on your Android phone.
-2. Under **Assets**, download **Pocket-0.10.apk**. The source archives are for developers.
+1. Open the [v0.11 release](https://github.com/arnabmukherjee944-a11y/pocket/releases/tag/v0.11) on your Android phone.
+2. Under **Assets**, download **Pocket-0.11.apk**. The source archives are for developers.
 3. Tap the download notification or open **Files → Downloads** and select the APK.
 4. If Android asks for permission, open **Settings** from the prompt and allow **Install unknown apps** for the browser or file manager you used. Return to the installer.
 5. Choose **Install**, then **Open**. If you temporarily allowed installs from that source, turn the permission off again.
@@ -26,16 +26,16 @@ An offline Android expense tracker for people who use more than one bank account
 On Windows, run this in PowerShell from the download folder.
 
 ```powershell
-Get-FileHash .\Pocket-0.10.apk -Algorithm SHA256
+Get-FileHash .\Pocket-0.11.apk -Algorithm SHA256
 ```
 
-The expected SHA-256 for the published v0.10 APK is
+The expected SHA-256 for the published v0.11 APK is
 
 ```text
-10629d7b5bac7c1633ba0065f31f1bf672b4b2507f8ccd3400f72393355a5945
+ce60d7b5fa8ed88b60df5dbd0c8786459004f70f18968b1f90fe15076866506c
 ```
 
-The Android package ID is `in.pocket.local` and the version code is `10`.
+The Android package ID is `in.pocket.local` and the version code is `11`.
 
 </details>
 
@@ -47,7 +47,25 @@ The Android package ID is `in.pocket.local` and the version code is `10`.
 4. Open **☰ → Savings**. Set a monthly limit that includes both spending and savings. Enter unpaid bills separately within that limit.
 5. Open **☰ → Goals → New goal**. Choose a name, target amount and deadline. Tap **Save** on the goal whenever you set money aside. **Release** reverses an allocation.
 
-Pocket records amounts manually. It never moves money at your bank. Review entries before saving because this preview does not support editing or deleting posted transactions.
+Pocket records amounts manually. It never moves money at your bank. Review entries before saving because this preview does not support editing or deleting individual posted transactions.
+
+## Delete an account
+
+Open **☰ → Settings → Data management → Delete account**. Choose the option that matches what you want to remove. Both are permanent and require the app password, even if you normally use biometrics.
+
+### Remove one tracked bank account or wallet
+
+1. Tap its name and check the balance, activity count and linked transfers.
+2. Type **DELETE** and enter your Pocket password.
+3. Tap **Delete this account**. You can use **Cancel** or Back before confirming.
+
+Pocket removes the selected account and its activity from the ledger. Other accounts keep their balances. Linked transfers retain the amount, date and direction on the surviving side with a generic label. They do not count as income or expenses. The spending estimate updates from the remaining records. Goals, debts, settings and login stay in place, even if you remove the last account. The current chat clears.
+
+### Erase the entire local profile
+
+Under **Entire Pocket profile**, choose **Review full profile deletion**. Type **DELETE ALL**, enter your Pocket password and select **Erase all Pocket data**. Android clears the app’s data, including every account, budget, goal, debt, login and setting. Reopen Pocket to start fresh. There is no undo or cloud recovery.
+
+Neither option closes an actual bank account or removes screenshots saved outside the app. If you only want to end the session, choose **Settings → Log out** instead.
 
 ## How budgeting works
 
@@ -91,7 +109,7 @@ Set-Location pocket
 
 For a custom SDK location, run `./build.ps1 -SdkRoot 'D:\Android\Sdk'`. The output is `build/Pocket.apk`. The script signs it with a local development key generated under `.local/` and verifies the signature. Keep that key private. It cannot update the published APK because the signing certificates differ. Use a separate device or emulator for local builds.
 
-The JVM tests cover balance calculations, encrypted storage, migration, savings goals, debt repayments, chat follow-ups and double-Back timing. Hardware biometrics, gestures and full Android UI behavior still need device testing.
+The JVM tests cover account removal, linked transfers, balance calculations, encrypted storage, migration, savings goals, debt repayments, chat follow-ups and double-Back timing. Hardware biometrics, gestures and full Android UI behavior still need device testing.
 
 | Source | Responsibility |
 | --- | --- |
