@@ -11,11 +11,11 @@ class Test{
   l.add(Ledger.MOVE,2,0,300,"kept transfer");
   l.add(Ledger.OUT,2,-1,500,"kept expense");
   l.add(Ledger.IN,0,-1,75,"kept income");
-  l.plan.budget=50000;l.plan.bills=100;
+  l.plan.months.put(java.time.YearMonth.now(),new Plan.Budget(50000,100));
   l.debts.add(new Ledger.Debt("Friend","Lunch",false,100,0));
   java.time.LocalDate today=java.time.LocalDate.now();
   Plan.Goal goal=new Plan.Goal("Trip",2500,today.plusDays(5));l.plan.goals.add(goal);
-  l.plan.reserve(l,goal,500,today);
+  l.plan.reserve(l,goal,2,500,today);
   byte[] original=l.encode();
   for(int invalid:new int[]{-1,3}){
    try{l.withoutAccount(invalid);throw new AssertionError();}catch(IllegalArgumentException ok){}
@@ -32,6 +32,7 @@ class Test{
    assert Arrays.equals(l.encode(),original);
   }
   Ledger next=l.withoutAccount(1);
+  assert next.plan.reserved(1)==500&&next.plan.reserved(0)==0;
   assert next.names.equals(Arrays.asList("Left","Right"));
   assert next.entries.size()==7;
   assert next.entries.get(2).type==Ledger.TRANSFER_IN&&next.entries.get(2).a==1;
@@ -48,6 +49,7 @@ class Test{
   assert one.balance(0)==l.balance(2);
   Ledger none=one.withoutAccount(0);
   assert none.names.isEmpty()&&none.entries.isEmpty()&&none.balance(-1)==0;
+  assert none.plan.goals.get(0).held(-1)==500;
   assert none.debts.size()==1&&none.plan.goals.get(0).saved==500;
   none.open("New",100);assert key.read(key.seal(none)).balance(-1)==100;
   key.clear();System.out.println("Account deletion, transfer continuity, index remapping and encrypted reload passed");
@@ -70,7 +72,9 @@ class Test{
   try{l.add(3,0,0,100,"");throw new Error();}catch(IllegalArgumentException ok){}
   try{Ledger.parse("1.234");throw new Error();}catch(IllegalArgumentException ok){}
   byte[] empty=l.encode();
-  Ledger previous=Ledger.decode(Arrays.copyOf(empty,empty.length-28));
+  java.io.ByteArrayOutputStream planBytes=new java.io.ByteArrayOutputStream();
+  l.plan.write(new java.io.DataOutputStream(planBytes));
+  Ledger previous=Ledger.decode(Arrays.copyOf(empty,empty.length-planBytes.size()-4));
   assert previous.balance(-1)==4777525&&previous.debts.isEmpty();
   Ledger.Debt received=new Ledger.Debt("Sam","Lunch",true,50025,1234);
   Ledger.Debt borrowed=new Ledger.Debt("Ria","Taxi",false,20000,1235);
@@ -105,7 +109,7 @@ class Test{
   try{new Vault("bad password".toCharArray(),file).read(file);throw new Error();}catch(javax.crypto.AEADBadTagException ok){}
   file[43]^=1;try{v.read(file);throw new Error();}catch(javax.crypto.AEADBadTagException ok){}
   byte[] withDebt=l.encode();
-  Ledger old=Ledger.decode(Arrays.copyOf(withDebt,withDebt.length-24));
+  Ledger old=Ledger.decode(Arrays.copyOf(withDebt,withDebt.length-planBytes.size()));
   assert old.debts.size()==2&&old.outstanding(true)==40025&&old.plan.goals.isEmpty();
   PlanTest.run();
   System.out.println("Ledger, debt, migration, vault, plan and coach tests passed");

@@ -14,7 +14,7 @@ import static in.pocket.local.Main.*;
 
 // One activity-owned overlay. Never retain the ledger or the previous activity.
 final class SideMenu extends FrameLayout {
- static final String[] TITLES={"Home","People","Savings","Goals","Settings","Switch account"};
+ static final String[] TITLES={"Home","People","Savings","Goals","Settings","Switch account","My week","Savings diary"};
  static final String[] ICONS={"home","people","savings","goals"};
  final Main host;
  final int selected;
@@ -87,7 +87,10 @@ final class SideMenu extends FrameLayout {
   LinearLayout list=new LinearLayout(a);list.setOrientation(LinearLayout.VERTICAL);
   list.setPadding(0,dp(12),0,dp(10));scroll.addView(list);
   panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-  for(int i=0;i<4;i++)item(list,ICONS[i],TITLES[i],i==tab,a.tabAction(i));
+  item(list,ICONS[0],TITLES[0],tab==0,a::home);
+  item(list,"week",TITLES[6],tab==6,a::myWeek);
+  for(int i=1;i<4;i++)item(list,ICONS[i],TITLES[i],i==tab,a.tabAction(i));
+  item(list,"diary",TITLES[7],tab==7,a::diary);
   item(list,"chat","Budget chat",false,()->a.ask("",a.tabAction(tab)));
   divider(list);
   TextView label=a.label(list,"Accounts",14,M);label.setPadding(dp(12),dp(5),0,dp(3));

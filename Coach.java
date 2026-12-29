@@ -53,21 +53,51 @@ final class Coach {
  static String rupees(long value){
   return (value<0?"−":"")+"₹"+NumberFormat.getNumberInstance(new Locale("en","IN")).format(BigDecimal.valueOf(Math.abs(value),2));
  }
+ static String review(Plan.Week w,Plan.Snapshot s){
+  if(w.reviewed)return "You’ve already saved from this review. You can still add money in Goals or Savings.";
+  if(w.skipped)return "You skipped this suggestion. Your money stays available.";
+  long suggestion=w.suggestion(s);
+  if(suggestion==0)return "No extra savings suggested. Keep the money available for now.";
+  return "You could set aside up to "+rupees(suggestion)+". This includes the weekly amount from your existing balance. Choose any amount or skip.";
+ }
+ static String weekSummary(Ledger l,Plan.Snapshot s,boolean previous){
+  Plan.Week w=previous?new Plan.Week(l,s.today.minusWeeks(1)):s.week;
+  return w.dates()+"\nFrom existing funds "+rupees(w.fromBalance)+", income "+rupees(w.earned)+", spent "+rupees(w.spent)+", net saved "+rupees(w.saved)+"."+
+   (w.legacyReceipt>0?" A previous allowance credit is included in income and counts toward this week’s base.":"")+
+   (w.limit==0?"":w.spent>w.limit?" Over the weekly limit by "+rupees(w.spent-w.limit)+".":" Weekly limit left "+rupees(w.limit-w.spent)+".")+
+   (previous?"":"\n\n"+cashSummary(s))+"\n\n"+review(w,s)+" Open My week to review it.";
+ }
+ static String weekMath(Plan.Snapshot s){
+  Plan.Week w=s.week;
+  String line=rupees(w.fromBalance)+" from balance + "+rupees(w.earned)+" earned − "+rupees(w.spent)+" spent";
+  if(s.weeklySpendable()<w.remaining()){
+   boolean limited=w.limit>0&&Math.max(0,w.limit-w.spent)==s.weeklySpendable();
+   line+=limited?". Capped by your weekly limit.":". Capped by account funds after savings, bills and debts.";
+  }else if(w.spent>w.fromBalance+w.earned)line+=". No weekly funds left.";
+  return line;
+ }
+ static String cashSummary(Plan.Snapshot s){
+  return rupees(s.weeklySpendable())+" free to spend this week. "+weekMath(s);
+ }
  static String explain(Plan.Snapshot s){
-  return "Monthly limit "+rupees(s.budget)+" − expenses "+rupees(s.spent)+" − saved this month "+rupees(s.added)+" = "+rupees(s.budget-s.spent-s.added)+
-   ".\n\nAccount balances "+rupees(s.cash+s.saved+s.owed)+" − all savings "+rupees(s.saved)+" − debts you owe "+rupees(s.owed)+" = "+rupees(s.cash)+
-   ".\n\nFrom the lower amount, reserve "+rupees(s.bills)+" for unpaid bills and "+rupees(s.due)+" more for goals. That leaves "+rupees(s.free)+".";
+  String start=s.settings.limit>0?"Custom spending limit ":"Recorded income ";
+  return cashSummary(s)+"\n\nMonthly budget\n"+start+rupees(s.budget)+" − expenses "+rupees(s.spent)+" − unpaid bills "+rupees(s.bills)+" = "+rupees(s.free)+
+   ".\n\nYour weekly base uses money already in your accounts. Only recorded expenses reduce your balance.";
  }
  static String check(Plan.Snapshot s,long price){
-  if(s.budget<=0)return "Set your monthly budget first in Savings.";
   if(price<=0)return "Enter a positive purchase price.";
-  long left=s.after(price);
-  if(s.free<0)return "Your plan is already short by "+rupees(-s.free)+". Spending "+rupees(price)+" would increase that gap to "+rupees(-left)+". Review the budget and goal dates first.";
-  if(left<0)return rupees(price)+" is "+rupees(-left)+" over your plan. "+(s.free==0?"There’s no flexible money left.":"Keep it to "+rupees(s.free)+" or less to protect this month’s targets.");
-  return rupees(price)+" fits the recorded plan. You’d have "+rupees(left)+" left this month, about "+rupees(left/s.days)+" per day including today."+(left==0?" That uses the whole buffer.":"");
+  long left=s.after(price),cash=s.weeklySpendable();
+  long weekly=s.week.limit-s.week.spent-price;
+  String funds=price>cash?"You have "+rupees(cash)+" free this week. That’s "+rupees(price-cash)+" short.":
+    "You have "+rupees(cash)+" free this week. After spending "+rupees(price)+", you’d have "+rupees(cash-price)+" left this week and "+rupees(s.saved)+" still saved.";
+  if(s.week.limit>0&&weekly<0)return "That would put you "+rupees(-weekly)+" over your weekly limit. "+funds;
+  if(price>cash)return funds+" "+weekMath(s);
+  if(s.planned()&&s.free<0)return funds+" Your separate monthly plan is already short by "+rupees(-s.free)+".";
+  if(s.planned()&&left<0)return funds+" That’s "+rupees(-left)+" over your plan for the month.";
+  return rupees(price)+" fits. "+funds;
  }
  static String goals(Ledger l,Plan.Snapshot s){
-  if(l.plan.goals.isEmpty())return "Create a savings goal with an amount and a deadline. I’ll work out this month’s share.";
+  if(l.plan.goals.isEmpty())return piggy(l,s)+" You can also create a dated goal in Goals.";
   StringBuilder lines=new StringBuilder();
   for(Plan.Goal g:l.plan.goals){
    long need=g.needed(s.month);
@@ -77,7 +107,13 @@ final class Coach {
    else if(g.deadline.isBefore(s.today))lines.append("Past due. ").append(rupees(g.remaining())).append(" left. Update the date in Goals.");
    else lines.append("Set aside ").append(rupees(need)).append(" by ").append(g.due.equals(s.month)?g.deadline.format(Plan.DAY):"month end").append(", about ").append(rupees(g.dailyNeed(s.today))).append(" a day.");
   }
-  return (s.free<0?"Your plan is short by "+rupees(-s.free)+". Consider a later target month or reducing planned spending.":s.due==0?"You’ve covered this month’s goal contributions.":"Set aside "+rupees(s.due)+" more this month to stay on pace.")+lines;
+  return (s.due==0?"You’ve covered this month’s goal contributions.":"Set aside "+rupees(s.due)+" more this month to stay on pace.")+lines;
+ }
+ static String piggy(Ledger l,Plan.Snapshot s){
+  return "Piggy bank balance "+rupees(l.plan.piggy.saved)+". Net saved this month across the piggy bank and goals "+rupees(s.added)+
+   ". Income "+rupees(s.earned)+". Total account balance "+rupees(l.balance(-1))+". "+
+   rupees(l.plan.available(l,-1))+" remains after piggy bank and goal savings. After bills and debts, that leaves "+rupees(s.unallocatedAfterBills())+
+   ". Use Savings → Add money to set aside money from an account. Your budget stays the same.";
  }
  static final class Chat {
   final ArrayDeque<String[]> turns=new ArrayDeque<>();
@@ -94,24 +130,20 @@ final class Coach {
   }
   String welcome(Ledger l,LocalDate today){
    if(l.names.isEmpty())return "Hi! I can help plan a purchase or find room for a goal. Start by adding an account with its current balance.";
-   if(l.plan.budget==0)return "Hi! I can review spending and debts now. Set a monthly budget to check whether a purchase fits.";
    Plan.Snapshot s=new Plan.Snapshot(l,today);
-   return (s.free<0?"Your plan is short by "+rupees(-s.free)+". Want help finding the gap?":"You have "+rupees(s.free)+" available this month after reserves. Thinking of buying something?")+
-    "\n\nTry “Can I spend ₹800?” and then “What about half?”";
+   return cashSummary(s)+"\n\nTry “Can I spend ₹100 on pizza?” or “Weekly review”.";
   }
   String suggest(Ledger l,Plan.Snapshot s){
-   if(s.budget==0||l.names.isEmpty())return welcome(l,s.month.atDay(1));
+   if(!s.planned()||l.names.isEmpty())return welcome(l,s.today);
    if(s.free<0){
-    String reason=s.cash<s.budget-s.spent-s.added?"Your recorded cash after savings and debts is the tighter limit.":"Your monthly limit after spending and savings is the tighter limit.";
-    String step=s.room<0?"Check whether the unpaid bills reserve still includes bills you’ve already paid. Review your latest expenses before adding a purchase.":
-      "You can cover "+rupees(s.room)+" of the "+rupees(s.due)+" still needed for goals. Consider moving a flexible deadline in Savings.";
-    return "There’s a "+rupees(-s.free)+" gap. "+reason+"\n\n"+step;
+    String step="Check whether unpaid bills still include bills you’ve paid. Review your latest expenses before adding a purchase.";
+    return "There’s a "+rupees(-s.free)+" budget gap.\n\n"+step;
    }
    Plan.Goal first=null;
    for(Plan.Goal g:l.plan.goals)if(g.needed(s.month)>0&&(first==null||g.deadline.isBefore(first.deadline)))first=g;
-   if(first!=null)return "I’d start with "+first.name+". Target date "+first.deadline.format(Plan.DAY)+". Set aside "+rupees(first.needed(s.month))+" in Goals to cover this month’s share.\n\nI’ve already reserved that amount in the plan. Your remaining daily pace is "+rupees(s.daily())+".";
-   if(s.free==0)return "Your current plan uses the entire budget or available balance. Check the breakdown before adding another expense.";
-   return "You can average "+rupees(s.daily())+" a day including today. "+(l.plan.goals.isEmpty()?"Give one purchase you’re saving for a target date in Savings. I’ll calculate its monthly share.":"This month’s goal contributions are covered. If a purchase can wait, check what putting that amount toward a goal would do.");
+   if(first!=null)return "I’d start with "+first.name+". Target date "+first.deadline.format(Plan.DAY)+". Set aside "+rupees(first.needed(s.month))+" in Goals to cover this month’s share.\n\nOnly Add money records a contribution. Your daily pace through Sunday is "+rupees(s.throughSunday())+".";
+   if(s.free==0)return "Your monthly budget is fully used. Check the breakdown before adding another expense.";
+   return "Your weekly funds average "+rupees(s.throughSunday())+" a day through Sunday. "+(l.plan.goals.isEmpty()?"Give one purchase you’re saving for a target date in Goals. I’ll calculate its monthly share.":"This month’s goal contributions are covered. If a purchase can wait, check what putting that amount toward a goal would do.");
   }
   String spending(Ledger l,Plan.Snapshot s){
    Ledger.Entry largest=null;
@@ -124,6 +156,12 @@ final class Coach {
    Plan.Snapshot s=new Plan.Snapshot(l,today);
    String q=text.toLowerCase(Locale.ENGLISH).replace('’','\'').trim();
    boolean numeric=NUMBER.matcher(q).find();
+   if(!numeric&&(q.contains("this week")||q.contains("last week")||q.contains("weekly")||q.contains("allowance"))){
+    resetTopic();return weekSummary(l,s,q.contains("last week"));
+   }
+   if(!numeric&&(q.contains("free to spend")||q.contains("spare cash")||q.contains("how much can i spend")&&!q.contains("today"))){
+    resetTopic();return cashSummary(s);
+   }
    if(q.matches(".*\\b(saved|progress|remaining|reached|left|how close)\\b.*")){
     Plan.Goal match=null;
     for(Plan.Goal g:l.plan.goals)if(q.contains(g.name.toLowerCase(Locale.ENGLISH))&&(match==null||g.name.length()>match.name.length()))match=g;
@@ -148,26 +186,23 @@ final class Coach {
     }
     if(q.matches(".*\\b(suggest|suggestions|advice|tip|tips|next step|what should i do|what do you recommend|help me save|recommendations)\\b.*")){
      if(proposal>0){
-      long after=s.after(proposal);
-      return after<0?"I’d wait on the "+rupees(proposal)+" purchase. "+(s.free<0?suggest(l,s):"It leaves a gap of "+rupees(-after)+". A cheaper option would need to cost "+rupees(s.free)+" or less."):
-        "The "+rupees(proposal)+" purchase fits. "+(proposal>s.daily()?"It’s more than one day’s pace. ":"")+"If you buy it, you’ll have "+rupees(after/s.days)+" per day left. If you wait, you keep "+rupees(s.daily())+" per day.";
+      return check(s,proposal);
      }
      return suggest(l,s);
     }
    }
-   if(s.budget==0||l.names.isEmpty())return welcome(l,today);
+   if(l.names.isEmpty())return welcome(l,today);
    if(proposal>0&&!numeric){
     if(q.matches(".*\\b(half|halve)\\b.*")){
      proposal=(proposal+1)/2;
      return "At half the price, "+check(s,proposal);
     }
     if(q.matches(".*\\b(skip|wait|don't buy|cancel it|don't spend)\\b.*")){
-     String result="Skipping it keeps "+rupees(proposal)+" in your plan. "+(s.free<0?"The original gap is still "+rupees(-s.free)+".":"You’d still have "+rupees(s.free)+" left this month.");
+     String result="Skipping it keeps "+rupees(s.weeklySpendable())+" free this week.";
      resetTopic();return result;
     }
     if(q.matches(".*\\b(why|explain|math|breakdown|how come)\\b.*")){
-     long left=s.after(proposal);
-     return explain(s)+"\n\nSubtract the proposed "+rupees(proposal)+" and "+(left<0?"you’re short by "+rupees(-left):"you have "+rupees(left)+" left")+". No transaction was added.";
+     return (s.planned()?explain(s):cashSummary(s))+"\n\n"+check(s,proposal)+" No transaction was added.";
     }
     if(q.matches(".*\\b(after that|afterwards|after buying|then|left over|daily|per day|will i have left)\\b.*"))
      return "For the "+rupees(proposal)+" purchase, "+check(s,proposal);
@@ -186,7 +221,6 @@ final class Coach {
  }
  static String answer(Ledger l,LocalDate today,String input,Chat session){
   Plan.Snapshot s=new Plan.Snapshot(l,today);
-  if(s.budget<=0)return "Set a monthly budget in Savings first. Include both spending and money you intend to save.";
   String q=input.trim().toLowerCase(Locale.ENGLISH);
   String bad="Enter one positive amount in rupees, for example “Can I spend ₹1,250?”";
   String help="Try “Can I spend ₹800?”, “What’s left?”, “Daily limit” or “Am I on track for my goal?”";
@@ -207,25 +241,30 @@ final class Coach {
   }
   int type=intent(q);
   if(price>0){
-   if(q.matches(".*\\b(?:save|saving|deposit)\\b.*")&&!q.matches(".*\\b(?:spend|buy|pay|afford)\\b.*")){
+   if((q.contains("piggy")||q.matches(".*\\b(?:save|saving|deposit)\\b.*"))&&!q.matches(".*\\b(?:spend|buy|pay|afford)\\b.*")){
     if(session!=null)session.savingsTopic=true;
-    long remaining=0;
-    for(Plan.Goal g:l.plan.goals)remaining+=g.target-g.saved;
-    long available=Math.max(0,Math.min(remaining,s.room));
-    if(remaining==0)return "Your plan has "+rupees(Math.max(0,s.room))+" left before new goals. Create a goal in Savings to set money aside.";
-    return "You can set aside up to "+rupees(available)+" across your open goals. "+(price>available?"That’s "+rupees(price-available)+" less than you asked about.":"That covers "+rupees(price)+".")+"\n\n"+goals(l,s);
+    long available=s.unallocatedAfterBills();
+    return "Across your accounts, you can set aside "+rupees(available)+" after existing savings, bills and debts. "+
+      (price>available?"That’s "+rupees(price-available)+" less than you asked about.":"That covers "+rupees(price)+".")+
+      "\n\nUse Savings → Add money. Choose one account at a time. Your budget stays the same.";
    }
    if(type==BUY||q.matches(".*\\b(?:spend|afford|purchase|buy|spending|pay|spent)\\b.*")){
+    if(l.names.isEmpty())return "Add an account first.";
     if(session!=null)session.proposal=price;
     return check(s,price);
    }
    return help;
   }
+  if(q.contains("free to spend")||q.contains("spare cash"))return cashSummary(s);
+  if(q.contains("how much should i save"))return weekSummary(l,s,false);
+  if(q.contains("piggy")||q.contains("income")||q.contains("saved this month"))return piggy(l,s);
+  if(type==PACE)return "Through Sunday, that’s "+rupees(s.throughSunday())+" per day including today. "+cashSummary(s);
+  if(type==LEFT&&!q.contains("budget")&&!q.contains("month"))return cashSummary(s);
+  if(type==WHY)return explain(s);
+  if(!s.planned()&&type!=SAVE)return "Record income or set a limit to start this month’s budget.";
   switch(type){
    case SAVE:return goals(l,s);
-   case WHY:return explain(s);
-   case PACE:return "About "+rupees(s.daily())+" per day for the "+s.days+" days left including today, after bills and goal contributions."+(s.free<0?" The plan is short by "+rupees(-s.free)+".":"");
-   case LEFT:return s.free<0?"You’re short by "+rupees(-s.free)+" this month.":rupees(s.free)+" remains after the reserves in your plan.";
+   case LEFT:return s.free<0?"You’re short by "+rupees(-s.free)+" this month.":rupees(s.free)+" remains in your budget after expenses and unpaid bills.";
    case BUY:return bad;
    default:return help;
   }

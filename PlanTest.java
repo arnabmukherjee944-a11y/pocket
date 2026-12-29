@@ -2,14 +2,15 @@ package in.pocket.local;
 import java.time.*;
 class PlanTest {
  static void run()throws Exception{
-  checkDatedGoal();
+  checkPiggyBalance();checkDiary();checkBalanceAllocation();checkWeeklyFunds();checkWeek();checkDatedGoal();checkIndependentBudget();checkMonthlySavings();checkPreviousPlan();
   LocalDate now=LocalDate.of(2026,12,20);
   Ledger l=new Ledger();Plan p=l.plan;
-  assert Coach.answer(l,now,"Can I spend ₹800?").contains("Set a monthly budget");
-  p.budget=3000000;p.bills=500000;
-  l.open("Cash",4000000);l.open("Bank",0);
+  assert Coach.answer(l,now,"Can I spend ₹800?").contains("Add an account");
+  p.months.put(YearMonth.from(now),new Plan.Budget(3000000,500000));
+  l.open("Cash",800000);l.open("Bank",0);
+  l.entries.add(new Ledger.Entry(Ledger.IN,0,-1,3200000,now.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),"Pay"));
   l.add(2,0,-1,800000,"Food");
-  l.entries.get(2).date=now.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+  l.entries.get(3).date=now.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
   l.add(3,0,1,500000,"Transfer");
   l.debts.add(new Ledger.Debt("Loan","",false,200000,123));
   l.debts.add(new Ledger.Debt("Refund","",true,900000,124));
@@ -17,9 +18,9 @@ class PlanTest {
   Plan.Snapshot s=new Plan.Snapshot(l,now);
   Coach.Chat bot=new Coach.Chat();
   assert bot.send(l,now,"Suggest my next step").contains("Travel");
-  assert bot.send(l,now,"Can I spend 14k on a phone?").contains("over your plan");
+  assert bot.send(l,now,"Can I spend 18k on a phone?").contains("over your plan");
   assert bot.send(l,now,"What about half?").contains("fits");
-  assert bot.proposal==700000;
+  assert bot.proposal==900000;
   assert bot.send(l,now,"What about 350 instead?").contains("fits");
   assert bot.proposal==35000;
   assert bot.send(l,now,"Why?").contains("No transaction");
@@ -33,72 +34,367 @@ class PlanTest {
   assert bot.send(l,now,"Daily limit").contains("per day");
   assert bot.send(l,now,"Can I spend 400 a day?").contains("one-time");
   assert bot.proposal==0&&bot.turns.size()==13;
-  assert l.entries.size()==4&&trip.saved==0;
+  assert l.entries.size()==5&&trip.saved==0;
   for(int i=0;i<32;i++)bot.send(l,now,"hello");
   assert bot.turns.size()==30;
   bot.clear();assert bot.turns.isEmpty()&&bot.proposal==0;
   System.out.println("Chat follow-ups, suggestions and session limits passed");
-  assert s.cash==3000000&&s.days==12&&s.due==400000&&s.free==1300000;
-  assert s.after(1300000)==0&&s.after(1300001)==-1;
-  p.reserve(l,trip,150000,now);
+  assert s.cash==3000000&&s.days==12&&s.due==400000&&s.free==1700000;
+  assert s.after(1700000)==0&&s.after(1700001)==-1;
+  p.reserve(l,trip,0,150000,now);
   s=new Plan.Snapshot(l,now);
-  assert s.free==1300000&&s.due==250000&&s.added==150000;
-  p.reserve(l,trip,350000,now);
+  assert s.free==1700000&&s.due==250000&&s.added==150000;
+  p.reserve(l,trip,0,350000,now);
   s=new Plan.Snapshot(l,now);
-  assert s.free==1200000&&s.due==0&&s.saved==500000&&s.daily()==100000;
+  assert s.free==1700000&&s.due==0&&s.saved==500000&&s.daily()==141666;
   assert l.balance(-1)==3200000;
   Plan.Snapshot jan=new Plan.Snapshot(l,now.plusMonths(1));
-  assert jan.spent==0&&jan.added==0&&jan.due==350000&&jan.free==1650000;
+  assert jan.spent==0&&jan.added==0&&jan.due==350000&&jan.free==0&&!jan.planned();
   for(String q:new String[]{"Can I spend ₹800?","is spending this amount 800 ok for the budget?","can i afford 2k?","₹1,200.50","can i buy headphones for rs 1500?","can I spend 12000 and still meet my goal?"}){
    String answer=Coach.answer(l,now,q);System.out.println(q+" => "+answer);assert answer.contains("fits"):answer;
   }
-  assert Coach.answer(l,now,"is ₹12,000.01 ok?").contains("over your plan");
+  assert Coach.answer(l,now,"is ₹17,000.01 ok?").contains("over your plan");
   for(String q:new String[]{"200 or 300","1.234","1 lakh","-50","2.2.2","₹0","2,3","₹1.50 per day 4 days"}){
    String answer=Coach.answer(l,now,q);assert !answer.contains("fits"):answer;
   }
   assert Coach.answer(l,now,"How much can I spend today?").contains("per day");
   assert Coach.answer(l,now,"Am I on track for my goals?").contains("Travel");
-  assert Coach.answer(l,now,"Show my math").contains("Account balances");
-  assert Coach.answer(l,now,"How much is left?").contains("remains");
+  assert Coach.answer(l,now,"Show my math").contains("weekly base uses money already in your accounts");
+  assert Coach.answer(l,now,"How much is left?").contains("free to spend this week");
   assert Coach.answer(l,now,"Can I save 500?").contains("set aside");
   assert Coach.answer(l,now,"Can I spend 500 per day?").contains("one-time");
   assert Coach.answer(l,now,"Can I spend ₹500 every week?").contains("one-time");
-  assert Coach.answer(l,now,"Can I save 8000?").contains("less than");
-  assert Coach.answer(l,now,"What’s left?").contains("remains");
+  assert Coach.answer(l,now,"Can I save 28000?").contains("less than");
+  assert Coach.answer(l,now,"What’s left?").contains("free to spend this week");
   assert Coach.answer(l,now,"hello").contains("Try");
   Plan.Goal phone=new Plan.Goal("Phone",300000,YearMonth.from(now));p.goals.add(phone);
-  assert new Plan.Snapshot(l,now).free==900000;
-  try{p.reserve(l,phone,300001,now);throw new AssertionError();}catch(IllegalArgumentException ok){}
-  p.reserve(l,phone,300000,now);
-  assert new Plan.Snapshot(l,now).free==900000;
+  assert new Plan.Snapshot(l,now).free==1700000;
+  try{p.reserve(l,phone,0,300001,now);throw new AssertionError();}catch(IllegalArgumentException ok){}
+  p.reserve(l,phone,0,300000,now);
+  assert new Plan.Snapshot(l,now).free==1700000;
   Vault vault=new Vault("plan test only".toCharArray(),null);
   Ledger copy=vault.read(vault.seal(l));vault.clear();
-  assert copy.plan.goals.size()==2&&new Plan.Snapshot(copy,now).free==900000;
-  p.reserve(l,phone,-100000,now);
+  assert copy.plan.goals.size()==2&&new Plan.Snapshot(copy,now).free==1700000;
+  p.reserve(l,phone,0,-100000,now);
   assert phone.needed(YearMonth.from(now))==100000;
-  try{p.reserve(l,phone,-200001,now);throw new AssertionError();}catch(IllegalArgumentException ok){}
-  p.budget=999999;assert new Plan.Snapshot(l,now).free<0;
+  try{p.reserve(l,phone,0,-200001,now);throw new AssertionError();}catch(IllegalArgumentException ok){}
+  p.months.put(YearMonth.from(now),new Plan.Budget(999999,500000));assert new Plan.Snapshot(l,now).free<0;
   assert Coach.answer(l,now,"can i spend 20").contains("short");
-  try{p.reserve(l,trip,1,now);throw new AssertionError();}catch(IllegalArgumentException ok){}
-  p.budget=10000000;
-  assert new Plan.Snapshot(l,now).free==1700000;
+  p.reserve(l,trip,0,1,now);assert trip.saved==500001;
+  p.months.put(YearMonth.from(now),new Plan.Budget(10000000,500000));
+  assert new Plan.Snapshot(l,now).free==8700000;
   assert !Coach.answer(l,now,"Can I spend 18000").contains("fits");
+ }
+ static void checkDiary()throws Exception{
+  LocalDate today=LocalDate.now(),past=today.minusMonths(3);
+  Ledger l=new Ledger();Plan p=l.plan;
+  p.diary.add(new Plan.DiaryEntry(past,"","First note"));
+  try{new Plan.DiaryEntry(today," ","\n");throw new AssertionError();}catch(IllegalArgumentException ok){}
+  l.open("Bank",1000000);l.open("Cash",100000);
+  l.add(Ledger.IN,0,-1,32000,"Income");l.add(Ledger.OUT,0,-1,27900,"Spent");
+  Plan.Goal g=new Plan.Goal("Trip",100000,today.plusMonths(1));p.goals.add(g);
+  p.reserve(l,g,0,12000,past);p.reserve(l,p.piggy,1,5000,past);
+  Plan.Snapshot before=new Plan.Snapshot(l,today);
+  String body="Emergency savings\nAlready in my balance · ₹2,000 🐷";
+  p.diary.add(new Plan.DiaryEntry(past,"Old savings",body,Ledger.parse("2000.53")));
+  p.diary.add(new Plan.DiaryEntry(today,"Trip","",Ledger.parse("150.25")));
+  p.diary.add(new Plan.DiaryEntry(today,"Starting out","",0L));
+  try{new Plan.DiaryEntry(today,"Bad","",-1L);throw new AssertionError();}catch(IllegalArgumentException ok){}
+  Vault v=new Vault("diary test".toCharArray(),null);
+  Ledger copy=v.read(v.seal(l));v.clear();
+  Plan.DiaryEntry note=copy.plan.diary.get(1);
+  assert note.title.equals("Old savings")&&note.body.equals(body)&&note.date.equals(past);
+  assert copy.plan.diary.get(0).body.equals("First note")&&copy.plan.diary.get(0).amount==null;
+  assert note.amount==200053L&&copy.plan.diary.get(2).amount==15025L&&copy.plan.diary.get(3).amount==0L;
+  assert copy.plan.reserved(0)==12000&&copy.plan.reserved(1)==5000;
+  assert copy.plan.reserved(-1)==17000&&copy.plan.goalTotal()==12000;
+  copy.plan.diary.set(1,new Plan.DiaryEntry(today,"Changed","₹99,999 saved",9999900L));
+  copy=Ledger.decode(copy.encode());
+  assert copy.plan.diary.get(1).amount==9999900L&&copy.plan.diary.get(2).amount==15025L;
+  copy.plan.diary.set(2,new Plan.DiaryEntry(today,"Trip",""));
+  copy=Ledger.decode(copy.encode());
+  assert copy.plan.diary.get(2).amount==null&&copy.plan.diary.get(1).amount==9999900L;
+  assert copy.withoutAccount(0).plan.diary.get(1).body.equals("₹99,999 saved");
+  Plan.Snapshot after=new Plan.Snapshot(copy,today);
+  assert before.cash==after.cash&&before.free==after.free&&before.outsideWeek()==after.outsideWeek();
+  assert after.weeklySpendable()==24100&&after.saved==17000&&after.added==0&&after.week.saved==0;
+  copy.plan.diary.remove(1);
+  assert copy.plan.reserved(-1)==17000&&copy.balance(-1)==l.balance(-1)&&copy.entries.size()==l.entries.size();
+
+  // v0.17 plan with two notes, including one previously linked to an account.
+  java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+  java.io.DataOutputStream old=new java.io.DataOutputStream(bytes);
+  old.writeInt(6);old.writeInt(0);old.writeUTF("");
+  for(int i=0;i<8;i++)old.writeInt(0);
+  old.writeInt(2);
+  old.writeLong(past.toEpochDay());old.writeUTF("Old savings");old.writeUTF(body);old.writeInt(0);old.writeLong(200000);
+  old.writeLong(today.toEpochDay());old.writeUTF("");old.writeUTF("Next");old.writeInt(-1);old.writeLong(0);
+  Ledger migrated=new Ledger();migrated.open("Bank",300000);
+  migrated.plan.read(new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray())));
+  assert migrated.plan.needsUpgrade&&migrated.plan.available(migrated,0)==300000;
+  migrated=Ledger.decode(migrated.encode());
+  assert !migrated.plan.needsUpgrade&&migrated.plan.reserved(-1)==0;
+  assert migrated.plan.diary.size()==2&&migrated.plan.diary.get(0).body.equals(body);
+  assert migrated.plan.diary.get(0).date.equals(past)&&migrated.plan.diary.get(1).body.equals("Next");
+  assert migrated.plan.diary.get(0).amount==200000L&&migrated.plan.diary.get(1).amount==null;
+  System.out.println("Independent diary amounts, encryption, edits, clearing, zero, financial isolation and v0.17 migration passed");
+ }
+ static void checkBalanceAllocation()throws Exception{
+  LocalDate now=LocalDate.now(),start=Plan.monday(now);
+  Ledger l=new Ledger();l.open("Bank",100000);
+  Plan.Snapshot s=new Plan.Snapshot(l,now);
+  assert s.earned==0&&s.week.earned==0&&s.week.fromBalance==20000;
+  assert s.weeklySpendable()==20000&&s.outsideWeek()==80000&&l.balance(-1)==100000;
+  assert new Coach.Chat().send(l,now,"Can I spend 150?").contains("₹50 left");
+  assert l.entries.size()==1;
+  l.add(Ledger.OUT,0,-1,5000,"Snack");
+  s=new Plan.Snapshot(l,now);
+  assert s.weeklySpendable()==15000&&s.outsideWeek()==80000;
+  assert l.balance(-1)==95000&&s.spent==5000&&s.earned==0;
+  l.plan.allowances.put(start.plusWeeks(1),12000L);
+  l.plan.allowances.put(start.plusWeeks(3),0L);
+  l=Ledger.decode(l.encode());
+  assert l.plan.allowanceFor(start)==20000&&l.plan.allowanceFor(start.plusWeeks(2))==12000;
+  assert new Plan.Snapshot(l,start.plusWeeks(1)).weeklySpendable()==12000;
+  assert new Plan.Snapshot(l,start.plusWeeks(3)).weeklySpendable()==0;
+  assert l.entries.size()==2&&l.balance(-1)==95000;
+  Ledger low=new Ledger();low.open("Cash",8000);
+  low.plan.months.put(YearMonth.from(now),new Plan.Budget(0,3000));
+  assert new Plan.Snapshot(low,now).weeklySpendable()==5000;
+  assert new Plan.Snapshot(low,now).outsideWeek()==0;
+  System.out.println("Weekly allocation, one-time spending deduction, protected bills and effective dates passed");
+ }
+ static void checkWeeklyFunds()throws Exception{
+  Ledger l=new Ledger();Plan p=l.plan;
+  LocalDate today=LocalDate.of(2026,12,29);LocalDate monday=Plan.monday(today);
+  long stamp=today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+  p.allowances.clear();p.allowances.put(monday,20000L);
+  l.open("Bank",2200000);l.open("Wallet",0);
+  p.months.put(YearMonth.from(today),new Plan.Budget(0,100000));
+  p.reserve(l,p.piggy,0,12000,monday.minusDays(1));
+  l.entries.add(new Ledger.Entry(Ledger.IN,0,-1,69553,stamp-7*86400000L,"Last week"));
+  l.entries.add(new Ledger.Entry(Ledger.MOVE,0,1,30000,stamp,"Transfer"));
+  assert new Plan.Snapshot(l,today).weeklySpendable()==20000;
+  l.entries.add(new Ledger.Entry(Ledger.IN,0,-1,32000,stamp,"Work"));
+  l.entries.add(new Ledger.Entry(Ledger.OUT,0,-1,27900,stamp,"Lunch"));
+  Plan.Snapshot s=new Plan.Snapshot(l,today);
+  assert s.unallocatedAfterBills()==2161653&&s.weeklySpendable()==24100;
+  assert s.outsideWeek()==2137553&&s.earned==101553;
+  assert s.week.suggestion(s)==24100&&s.week.fromBalance==20000&&s.week.saved==0;
+  assert Coach.weekMath(s).equals("₹200 from balance + ₹320 earned − ₹279 spent");
+  Coach.Chat bot=new Coach.Chat();
+  assert bot.send(l,today,"Free to spend").startsWith("₹241 ");
+  assert bot.send(l,today,"Can I spend 250?").contains("₹9 short");
+  assert bot.send(l,today,"What about half?").contains("₹116 left");
+  assert bot.send(l,today,"What if I skip it?").contains("₹241 free");
+  assert bot.send(l,today,"How much can I spend today?").contains("₹40.16 per day");
+  p.skipped.add(monday);
+  assert new Plan.Snapshot(l,today).weeklySpendable()==24100;
+  p.skipped.clear();p.reviewed.add(monday);
+  assert new Plan.Snapshot(l,today).weeklySpendable()==24100;
+  p.limits.put(monday,30000L);
+  assert new Plan.Snapshot(l,today).weeklySpendable()==2100;
+  p.limits.remove(monday);
+  p.reserve(l,p.piggy,0,1000,today);
+  Plan.Snapshot held=new Plan.Snapshot(l,today);
+  assert held.weeklySpendable()==24100&&held.free==s.free&&held.outsideWeek()==s.outsideWeek()-1000;
+  assert Coach.weekMath(held).equals(Coach.weekMath(s));
+  p.reserve(l,p.piggy,0,-13000,today);
+  assert new Plan.Snapshot(l,today).weeklySpendable()==24100;
+  l.entries.add(new Ledger.Entry(Ledger.HOME,1,-1,20000,stamp,"Allowance"));
+  assert new Plan.Snapshot(Ledger.decode(l.encode()),today).weeklySpendable()==24100;
+  l.entries.add(new Ledger.Entry(Ledger.OUT,1,-1,24101,stamp,"Extra"));
+  assert new Plan.Snapshot(l,today).weeklySpendable()==0;
+  assert new Plan.Snapshot(l,monday.plusWeeks(1)).weeklySpendable()==20000;
+  System.out.println("Weekly spending counts the bank allocation once and excludes transfers and releases. Weekly caps, skip, review and reset passed");
+ }
+ static void checkWeek()throws Exception{
+  Ledger l=new Ledger();l.open("Wallet",20000);l.open("Bank",0);
+  LocalDate now=LocalDate.now(),start=Plan.monday(now);
+  Plan p=l.plan;
+  assert p.allowanceFor(now)==20000&&l.balance(-1)==20000;
+  assert new Coach.Chat().send(l,now,"Weekly review").contains("From existing funds");
+  l.add(Ledger.IN,0,-1,12000,"Monday");
+  Plan.Goal date=new Plan.Goal("Date",50000,now.plusMonths(1));p.goals.add(date);
+  p.reserve(l,date,0,7000,now);
+  l.add(Ledger.OUT,0,-1,8000,"Snack");
+  l.add(Ledger.IN,0,-1,15000,"Tuesday");
+  l.add(Ledger.OUT,0,-1,10000,"Fun");
+  p.reserve(l,date,0,5000,now);
+  l.add(Ledger.MOVE,0,1,1000,"Transfer");
+  Plan.Snapshot s=new Plan.Snapshot(l,now);
+  assert s.earned==27000&&s.free==9000&&l.balance(-1)==29000;
+  assert s.week.fromBalance==20000&&s.week.earned==27000&&s.week.spent==18000&&s.week.saved==12000;
+  assert s.unallocatedAfterBills()==17000&&s.week.suggestion(s)==17000;
+  Coach.Chat chat=new Coach.Chat();
+  String answer=chat.send(l,now,"Can I spend ₹100 on pizza today?");
+  assert answer.contains("₹170")&&answer.contains("₹70")&&answer.contains("₹120"):answer;
+  assert chat.send(l,now,"What about half?").contains("₹120");
+  assert chat.send(l,now,"Weekly review").contains("₹170");
+  assert chat.send(l,now,"Free to spend").contains("₹170");
+  assert l.balance(-1)==29000&&date.saved==12000;
+  p.limits.put(start,25000L);
+  assert chat.send(l,now,"Can I spend 100?").contains("weekly limit");
+  assert chat.send(l,now,"Can I spend 70?").contains("fits");
+  p.skipped.add(start);
+  Vault v=new Vault("weekly tests only".toCharArray(),null);
+  Ledger restored=v.read(v.seal(l));v.clear();
+  Plan.Week w=new Plan.Week(restored,now);
+  assert w.skipped&&w.suggestion(s)==0&&w.limit==25000&&w.saved==12000;
+  assert new Plan.Snapshot(restored.withoutAccount(0),now).weeklySpendable()==0;
+  p.skipped.remove(start);
+  p.reserve(l,p.piggy,1,500,now);
+  p.reviewed.add(start);
+  w=new Plan.Week(Ledger.decode(l.encode()),now);
+  assert w.reviewed&&w.suggestion(s)==0&&w.saved==12500;
+  Plan.Snapshot next=new Plan.Snapshot(l,start.plusWeeks(1));
+  assert next.week.earned==0&&next.week.fromBalance==20000&&next.week.limit==0&&next.week.saved==0;
+  assert next.week.suggestion(next)==16500&&next.unallocatedAfterBills()==16500&&next.weeklySpendable()==16500;
+  p.reserve(l,p.piggy,1,-500,start.plusWeeks(1));
+  assert new Plan.Week(l,start.plusWeeks(1)).saved==-500;
+  LocalDate sun=LocalDate.of(2027,1,3);
+  long midnight=sun.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+  Ledger year=new Ledger();year.open("Cash",0);
+  year.entries.add(new Ledger.Entry(Ledger.IN,0,-1,10000,midnight-1,"Sunday"));
+  year.entries.add(new Ledger.Entry(Ledger.IN,0,-1,15000,midnight,"Monday"));
+  assert new Plan.Week(year,LocalDate.of(2026,12,31)).earned==10000;
+  assert new Plan.Week(year,sun.plusDays(1)).earned==15000;
+  System.out.println("Weekly allowance, flexible spending, savings, pizza check, review, Sunday/Monday and rollover passed");
+ }
+ static void checkIndependentBudget()throws Exception{
+  LocalDate today=LocalDate.of(2027,1,5);
+  Ledger l=new Ledger();l.open("Cash",0);
+  l.entries.add(new Ledger.Entry(Ledger.IN,0,-1,1000000,today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),"Income"));
+  Plan p=l.plan;
+  Plan.Goal goal=new Plan.Goal("Trip",400000,today.plusDays(10));p.goals.add(goal);
+  for(long limit:new long[]{0,800000}){
+   long expected=limit==0?1000000:limit;
+   p.months.put(YearMonth.from(today),new Plan.Budget(limit,50000));
+   Plan.Snapshot first=new Plan.Snapshot(l,today);
+   assert first.budget==expected&&first.free==expected-50000;
+   String left=Coach.answer(l,today,"Budget remaining");
+   p.reserve(l,goal,0,400000,today);
+   p.reserve(l,p.piggy,0,500000,today);
+   Plan.Snapshot saved=new Plan.Snapshot(Ledger.decode(l.encode()),today);
+   assert saved.budget==first.budget&&saved.free==first.free&&saved.daily()==first.daily();
+   assert saved.spent==0&&saved.unallocatedAfterBills()==50000&&l.balance(0)==1000000;
+   assert Coach.answer(l,today,"Budget remaining").equals(left);
+   assert saved.weeklySpendable()==50000&&Coach.check(saved,100000).contains("₹500 short");
+   p.reserve(l,p.piggy,0,-500000,today);
+   p.reserve(l,goal,0,-400000,today);
+   assert new Plan.Snapshot(l,today).free==first.free;
+  }
+  System.out.println("Deposits and releases leave automatic and custom budgets unchanged");
+ }
+ static void checkPiggyBalance()throws Exception{
+  LocalDate now=LocalDate.now();
+  Ledger l=new Ledger();l.open("Bank",1000000);l.open("Cash",5000);
+  Plan p=l.plan;
+  p.months.put(YearMonth.from(now),new Plan.Budget(15000,1000));
+  Plan.Snapshot before=new Plan.Snapshot(l,now);
+  assert before.earned==0&&before.weeklySpendable()==20000;
+  assert new Coach.Chat().send(l,now,"Can I put 5000 in my piggy bank?").contains("That covers ₹5,000");
+  p.reserve(l,p.piggy,0,500000,now);
+  Ledger copy=Ledger.decode(l.encode());
+  Plan.Snapshot after=new Plan.Snapshot(copy,now);
+  assert after.weeklySpendable()==20000&&after.free==before.free&&after.spent==0;
+  assert after.week.saved==500000&&after.week.suggestion(after)==0;
+  assert copy.balance(-1)==1005000&&copy.plan.available(copy,0)==500000&&copy.plan.available(copy,1)==5000;
+  assert copy.plan.available(copy,-1)==505000&&after.unallocatedAfterBills()==504000;
+  assert Coach.answer(copy,now,"Piggy bank").contains("₹5,050 remains");
+  try{p.reserve(l,p.piggy,1,5001,now);throw new AssertionError();}catch(IllegalArgumentException ok){}
+  p.reserve(l,p.piggy,0,500000,now);
+  assert new Plan.Snapshot(l,now).weeklySpendable()==4000;
+  p.reserve(l,p.piggy,0,-1000000,now);
+  assert new Plan.Snapshot(l,now).weeklySpendable()==20000&&p.available(l,-1)==1005000;
+  System.out.println("Piggy bank uses actual funds with zero income, independent of weekly and monthly budgets");
+ }
+ static void checkMonthlySavings()throws Exception{
+  Ledger l=new Ledger();Plan p=l.plan;
+  LocalDate dec=LocalDate.of(2026,12,31),jan=dec.plusDays(1);
+  YearMonth d=YearMonth.from(dec),j=YearMonth.from(jan);
+  l.open("Bank",100000);l.open("Cash",5000);
+  Plan.Goal goal=new Plan.Goal("Date night",30000,jan);p.goals.add(goal);
+  p.reserve(l,goal,0,20000,dec);
+  p.reserve(l,p.piggy,1,4000,dec);
+  assert p.reserved(0)==20000&&p.reserved(1)==4000&&p.available(l,1)==1000;
+  assert p.available(l,-1)==81000&&l.entries.size()==2&&l.balance(-1)==105000;
+  assert !new Plan.Snapshot(l,dec).planned()&&new Plan.Snapshot(l,dec).added==24000;
+  assert new Coach.Chat().send(l,dec,"Can I save 10?").contains("set aside");
+  try{p.reserve(l,goal,1,1001,dec);throw new AssertionError();}catch(IllegalArgumentException ok){}
+  try{p.reserve(l,p.piggy,0,-100,dec);throw new AssertionError();}catch(IllegalArgumentException ok){}
+  try{p.reserve(l,p.piggy,-1,1,dec);throw new AssertionError();}catch(IllegalArgumentException ok){}
+  p.months.put(d,new Plan.Budget(0,1000));
+  long midnight=jan.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+  l.entries.add(new Ledger.Entry(Ledger.IN,0,-1,150000,midnight-1,"Pay"));
+  l.entries.add(new Ledger.Entry(Ledger.OUT,0,-1,50000,midnight-1,"Rent"));
+  l.entries.add(new Ledger.Entry(Ledger.MOVE,0,1,10000,midnight-1,"Cash"));
+  l.entries.add(new Ledger.Entry(Ledger.IN,0,-1,100000,midnight,"New pay"));
+  Plan.Snapshot before=new Plan.Snapshot(l,dec),after=new Plan.Snapshot(l,jan);
+  assert before.earned==150000&&before.budget==150000&&before.free==99000;
+  assert before.added==24000;
+  assert after.earned==100000&&after.budget==100000&&after.free==100000;
+  assert after.spent==0&&after.added==0&&after.saved==24000&&after.bills==0;
+  l.entries.add(new Ledger.Entry(Ledger.IN,1,-1,50000,midnight+1,"Bonus"));
+  assert new Plan.Snapshot(l,jan).budget==150000;
+  p.months.put(j,new Plan.Budget(20000,0));
+  l.entries.add(new Ledger.Entry(Ledger.OUT,0,-1,25000,midnight+2,"Trip"));
+  p.reserve(l,goal,1,10000,jan);
+  p.reserve(l,p.piggy,1,-2000,jan);
+  after=new Plan.Snapshot(l,jan);
+  assert after.free==-5000&&after.added==8000&&goal.saved==30000&&goal.held(0)==20000;
+  assert new Plan.Snapshot(l,dec).added==24000;
+  assert new Plan.Snapshot(l,dec).budget==150000;
+  assert new Coach.Chat().send(l,jan,"How much is in the piggy bank?").contains("₹20");
+  Vault vault=new Vault("monthly test".toCharArray(),null);
+  Ledger copy=vault.read(vault.seal(l));vault.clear();
+  assert copy.plan.piggy.held(1)==2000&&copy.plan.reserved(1)==12000;
+  assert new Plan.Snapshot(copy,jan).added==8000&&new Plan.Snapshot(copy,dec).added==24000;
+  assert new Plan.Snapshot(copy,jan).free==-5000&&copy.plan.budgetFor(j.plusMonths(1)).limit==0;
+  Ledger removed=copy.withoutAccount(1);
+  assert removed.plan.piggy.held(-1)==2000&&removed.plan.goals.get(0).held(-1)==10000;
+  assert new Plan.Snapshot(removed,dec).spent==50000;
+  removed.plan.reserve(removed,removed.plan.piggy,-1,-2000,jan);
+  assert removed.plan.piggy.saved==0;
+  try{new Plan.Budget(-1,0);throw new AssertionError();}catch(IllegalArgumentException ok){}
+  System.out.println("Piggy bank, variable income, monthly history, account limits and independent funding passed");
+ }
+ static void checkPreviousPlan()throws Exception{
+  java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+  java.io.DataOutputStream out=new java.io.DataOutputStream(bytes);
+  LocalDate today=LocalDate.now();YearMonth month=YearMonth.from(today);
+  out.writeInt(2);out.writeLong(123456);out.writeLong(500);out.writeInt(1);
+  out.writeUTF("Laptop");out.writeLong(50000);out.writeUTF(today.toString());
+  out.writeLong(10000);out.writeLong(500);out.writeUTF(month.toString());
+  Ledger l=new Ledger();l.open("Bank",25000);
+  l.plan.read(new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray())));
+  assert l.plan.needsUpgrade;
+  l=Ledger.decode(l.encode());
+  assert !l.plan.needsUpgrade;
+  Plan.Goal g=l.plan.goals.get(0);
+  assert g.held(-1)==10000&&l.plan.available(l,0)==15000;
+  assert new Plan.Snapshot(l,today).added==500&&l.plan.budgetFor(month).limit==123456;
+  assert l.plan.budgetFor(month.plusMonths(1)).limit==0;
+  l.plan.reserve(l,g,-1,-10000,today);
+  l.plan.reserve(l,g,0,10000,today);
+  assert g.held(0)==10000&&g.saved==10000&&new Plan.Snapshot(l,today).added==500;
+  System.out.println("Pocket v0.11 budget, deadline, savings and unassigned funds migration passed");
  }
  static void checkDatedGoal()throws Exception{
   LocalDate today=LocalDate.of(2027,2,10);
-  Ledger l=new Ledger();l.open("Cash",900000);l.plan.budget=800000;
+  Ledger l=new Ledger();l.open("Cash",900000);
   Plan.Goal date=new Plan.Goal("Date night",200000,today.plusDays(4));l.plan.goals.add(date);
   assert date.percent()==0&&date.dailyNeed(today)==40000;
-  l.plan.reserve(l,date,75000,today);
+  l.plan.reserve(l,date,0,75000,today);
   assert date.percent()==37&&date.remaining()==125000&&date.dailyNeed(today)==25000;
   assert new Coach.Chat().send(l,today,"How much have I saved for date night?").contains("37%");
   Vault v=new Vault("goal test secret".toCharArray(),null);
   Ledger restored=v.read(v.seal(l));v.clear();
   Plan.Goal copy=restored.plan.goals.get(0);
   assert copy.deadline.equals(LocalDate.of(2027,2,14))&&copy.saved==75000;
-  restored.plan.reserve(restored,copy,-25000,today);
+  restored.plan.reserve(restored,copy,0,-25000,today);
   assert copy.saved==50000&&copy.percent()==25&&copy.remaining()==150000;
-  restored.plan.reserve(restored,copy,150000,today);
+  restored.plan.reserve(restored,copy,0,150000,today);
   assert copy.dailyNeed(today)==0&&copy.percent()==100&&restored.balance(0)==900000;
   java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
   java.io.DataOutputStream old=new java.io.DataOutputStream(bytes);

@@ -27,7 +27,8 @@ final class Ledger {
   for(Debt debt:debts)if(debt.owedToMe==owedToMe)sum=Math.addExact(sum,debt.remaining());
   return sum;
  }
- static final int OPEN=0,IN=1,OUT=2,MOVE=3,TRANSFER_IN=4,TRANSFER_OUT=5;
+ // HOME is only read from previously saved allowance receipts.
+ static final int OPEN=0,IN=1,OUT=2,MOVE=3,TRANSFER_IN=4,TRANSFER_OUT=5,HOME=6;
  static long parse(String s){
   if(!s.matches("[0-9]{1,11}([.][0-9]{1,2})?")) throw new IllegalArgumentException();
   return new BigDecimal(s).movePointRight(2).longValueExact();
@@ -53,6 +54,7 @@ final class Ledger {
   if(removed<0||removed>=names.size())throw new IllegalArgumentException("Choose an account");
   Ledger next=decode(encode());
   next.names.remove(removed);
+  next.plan.removeAccount(removed);
   ListIterator<Entry> it=next.entries.listIterator();
   while(it.hasNext()){
    Entry e=it.next();
